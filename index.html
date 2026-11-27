@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="he" dir="rtl" data-theme="arena">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow, noarchive">
+<meta name="referrer" content="no-referrer">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="הקופה שלי">
+<title>הקופה שלי</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 100 100%27%3E%3Ctext y=%27.9em%27 font-size=%2790%27%3E%F0%9F%AA%99%3C/text%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&family=Rubik:wght@400;500;700;900&display=swap" rel="stylesheet">
+<style>
+  html, body { margin: 0; min-height: 100%; background: #150c4f; color: #fff; font-family: Fredoka, Arial, sans-serif; }
+  #gate { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; text-align: center; box-sizing: border-box; }
+  #gate .coin { font-size: 72px; }
+  #gate form { display: none; flex-direction: column; gap: 10px; width: 100%; max-width: 360px; }
+  #gate input { font: inherit; font-size: 18px; padding: 12px; border-radius: 12px; border: 0; direction: ltr; text-align: center; }
+  #gate button { font: inherit; font-size: 18px; font-weight: 700; padding: 12px; border-radius: 12px; border: 0; background: #ffc21a; color: #1b1640; }
+</style>
+</head>
+<body>
+<div id="gate"><div class="coin">🪙</div><div id="gate-msg">רגע…</div>
+  <form id="gate-form"><input id="gate-key" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="קוד גישה" aria-label="קוד גישה"><button>כניסה</button></form>
+</div>
+<script>
+// Generic unlock page: the app itself is in app.enc, encrypted with a key that only ever lives
+// in the private link (after the #) and on devices that opened it. Nothing here is specific to the app.
+(function () {
+  var LS = 'kupa.k';
+  var msg = document.getElementById('gate-msg'), form = document.getElementById('gate-form');
+  function unb64(s) {
+    s = s.replace(/-/g, '+').replace(/_/g, '/').replace(/\s+/g, '');
+    var bin = atob(s), u = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+    return u;
+  }
+  function ask(text) { msg.textContent = text; form.style.display = 'flex'; }
+  function keyFromHash() {
+    var m = /[#&]k=([A-Za-z0-9_\-+/=]+)/.exec(location.hash);
+    return m ? m[1] : null;
+  }
+  async function open(k, remember, fallback) {
+    try {
+      if (!window.crypto || !crypto.subtle) { msg.textContent = 'הדפדפן הזה לא נתמך (צריך https)'; return; }
+      var res = await fetch('app.enc', { cache: 'no-cache' });
+      if (!res.ok) throw new Error('fetch');
+      var env = await res.json();
+      var key = await crypto.subtle.importKey('raw', unb64(k), 'AES-GCM', false, ['decrypt']);
+      var pt;
+      try { pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(env.iv) }, key, unb64(env.ct)); }
+      catch (e) {
+        // a stale key in the link must not lock out a device that already holds the right one
+        if (fallback && fallback !== k) return open(fallback, true);
+        var st0 = null; try { st0 = localStorage.getItem(LS); } catch (x) {}
+        if (st0 === k) { try { localStorage.removeItem(LS); } catch (x) {} }
+        ask('קוד הגישה לא מתאים'); return;
+      }
+      var app = JSON.parse(new TextDecoder().decode(pt));
+      if (remember) { try { localStorage.setItem(LS, k); } catch (x) {} }
+      window.KUPA_CONFIG = app.config;
+      var st = document.createElement('style'); st.textContent = app.css; document.head.appendChild(st);
+      document.body.innerHTML = app.body;
+      var sc = document.createElement('script'); sc.textContent = app.js; document.body.appendChild(sc);
+    } catch (e) {
+      ask('לא הצלחתי לטעון. בודקים את האינטרנט ומנסים שוב.');
+    }
+  }
+  form.addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    var v = document.getElementById('gate-key').value.trim();
+    var m = /k=([A-Za-z0-9_\-+/=]+)/.exec(v);
+    if (m) v = m[1];
+    if (v) { form.style.display = 'none'; msg.textContent = 'רגע…'; open(v, true); }
+  });
+  var k = keyFromHash(), stored = null;
+  try { stored = localStorage.getItem(LS); } catch (x) {}
+  if (k || stored) open(k || stored, true, k ? stored : null); else ask('כדי להיכנס צריך את הקישור הפרטי או קוד גישה');
+})();
+</script>
+</body>
+</html>
